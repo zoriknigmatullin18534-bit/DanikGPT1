@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#dc141e">
+<title>DANIK GPT</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:-apple-system,Roboto,"DejaVu Sans",sans-serif;background:#fff;color:#111}
+body{display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;padding-top:calc(12px + env(safe-area-inset-top));border-bottom:1px solid #eee}
+header h1{font-size:18px;margin:0;color:#dc141e}
+header button{border:0;background:#f5f5f5;border-radius:8px;padding:6px 10px;font-size:14px;cursor:pointer}
+#chat{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:85%;padding:10px 14px;border-radius:16px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word}
+.user{align-self:flex-end;background:#dc141e;color:#fff;border-bottom-right-radius:4px}
+.bot{align-self:flex-start;background:#f3f3f3;border-bottom-left-radius:4px}
+.empty{margin:auto;text-align:center;color:#888}
+.empty b{display:block;font-size:26px;color:#dc141e;margin-bottom:6px}
+form{display:flex;gap:8px;padding:10px 12px;padding-bottom:calc(10px + env(safe-area-inset-bottom));border-top:1px solid #eee}
+textarea{flex:1;resize:none;border:1px solid #ddd;border-radius:20px;padding:10px 14px;font:inherit;max-height:120px;outline:none}
+textarea:focus{border-color:#dc141e}
+form button{border:0;background:#dc141e;color:#fff;border-radius:50%;width:44px;height:44px;font-size:20px;cursor:pointer}
+form button:disabled{background:#e99}
+#settings{display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);align-items:center;justify-content:center;padding:20px}
+#settings.open{display:flex}
+#settings div{background:#fff;border-radius:14px;padding:18px;width:100%;max-width:380px}
+#settings label{display:block;font-size:13px;color:#555;margin:10px 0 4px}
+#settings input{width:100%;padding:9px;border:1px solid #ddd;border-radius:8px;font:inherit}
+#settings .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+#settings .row button{padding:8px 14px;border-radius:8px;border:0;cursor:pointer}
+.primary{background:#dc141e;color:#fff}
+</style>
+</head>
+<body>
+<header>
+  <h1>DANIK GPT</h1>
+  <div>
+    <button id="clear">Очистить</button>
+    <button id="openSettings">⚙</button>
+  </div>
+</header>
+<div id="chat"><div class="empty" id="empty"><b>DANIK GPT</b>Задай любой вопрос.<br>Для ответов нужен API-ключ в настройках (⚙).</div></div>
+<form id="form">
+  <textarea id="input" rows="1" placeholder="Напиши сообщение..."></textarea>
+  <button id="send" type="submit">➤</button>
+</form>
+
+<div id="settings">
+  <div>
+    <h3 style="margin:0 0 4px;color:#dc141e">Настройки</h3>
+    <label>API-ключ (OpenAI-совместимый)</label>
+    <input id="apiKey" type="password" placeholder="sk-...">
+    <label>Адрес API</label>
+    <input id="apiUrl" value="https://api.openai.com/v1/chat/completions">
+    <label>Модель</label>
+    <input id="model" value="gpt-4o-mini">
+    <div class="row">
+      <button id="cancel">Отмена</button>
+      <button id="save" class="primary">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let cfg = JSON.parse(localStorage.getItem('danik_cfg') || '{}');
+let history = JSON.parse(localStorage.getItem('danik_hist') || '[]');
+const SYSTEM = {role:'system', content:'Ты DANIK GPT, полезный ассистент. Отвечай на языке пользователя.'};
+
+function saveHist(){ localStorage.setItem('danik_hist', JSON.stringify(history.slice(-40))); }
+function render(){
+  const chat = $('chat'); chat.innerHTML = '';
+  if(!history.length){ chat.innerHTML = '<div class="empty"><b>DANIK GPT</b>Задай любой вопрос.<br>Для ответов нужен API-ключ в настройках (⚙).</div>'; return; }
+  history.forEach(m => add(m.role === 'user' ? 'user' : 'bot', m.content));
+}
+function add(cls, text){
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls; d.textContent = text;
+  $('chat').appendChild(d); $('chat').scrollTop = 1e9; return d;
+}
+
+async function ask(text){
+  if(!cfg.apiKey){ add('bot','Сначала укажи API-ключ в настройках (⚙).'); return; }
+  const box = add('bot','...');
+  $('send').disabled = true;
+  try{
+    const res = await fetch(cfg.apiUrl, {
+      method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.apiKey},
+      body: JSON.stringify({model: cfg.model, messages:[SYSTEM, ...history]})
+    });
+    const data = await res.json();
+    if(!res.ok) throw new Error(data.error?.message || res.status);
+    const answer = data.choices[0].message.content;
+    history.push({role:'assistant', content: answer}); saveHist();
+    box.textContent = answer;
+  }catch(e){
+    box.textContent = 'Ошибка: ' + e.message;
+  }finally{
+    $('send').disabled = false; $('chat').scrollTop = 1e9;
+  }
+}
+
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = $('input').value.trim();
+  if(!text || $('send').disabled) return;
+  $('input').value = ''; $('input').style.height = 'auto';
+  if($('empty')) $('empty').remove();
+  const first = !history.length;
+  history.push({role:'user', content:text}); saveHist();
+  if(first) $('chat').innerHTML = '';
+  add('user', text);
+  ask(text);
+});
+$('input').addEventListener('input', e => { e.target.style.height='auto'; e.target.style.height = Math.min(e.target.scrollHeight,120)+'px'; });
+$('clear').onclick = () => { history = []; saveHist(); render(); };
+
+const set = $('settings');
+$('openSettings').onclick = () => {
+  $('apiKey').value = cfg.apiKey || ''; $('apiUrl').value = cfg.apiUrl || 'https://api.openai.com/v1/chat/completions';
+  $('model').value = cfg.model || 'gpt-4o-mini'; set.classList.add('open');
+};
+$('cancel').onclick = () => set.classList.remove('open');
+$('save').onclick = () => {
+  cfg = {apiKey:$('apiKey').value.trim(), apiUrl:$('apiUrl').value.trim(), model:$('model').value.trim()};
+  localStorage.setItem('danik_cfg', JSON.stringify(cfg)); set.classList.remove('open');
+};
+render();
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
